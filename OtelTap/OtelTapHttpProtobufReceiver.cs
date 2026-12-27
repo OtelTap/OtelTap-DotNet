@@ -315,7 +315,7 @@ namespace OtelTap
 
             try
             {
-                this.tracesPollingTask.Wait(PollIntervalInMs * 3);
+                this.tracesPollingTask.Wait(PollIntervalInMs * 5);
             }
             catch (Exception ex)
             {
@@ -324,7 +324,7 @@ namespace OtelTap
 
             try
             {
-                this.logsPollingTask.Wait(PollIntervalInMs * 3);
+                this.logsPollingTask.Wait(PollIntervalInMs * 5);
             }
             catch (Exception ex)
             {
@@ -333,7 +333,7 @@ namespace OtelTap
 
             try
             {
-                this.metricsPollingTask.Wait(PollIntervalInMs * 3);
+                this.metricsPollingTask.Wait(PollIntervalInMs * 5);
             }
             catch (Exception ex)
             {
