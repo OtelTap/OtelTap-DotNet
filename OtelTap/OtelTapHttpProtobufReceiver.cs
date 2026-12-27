@@ -27,9 +27,9 @@ namespace OtelTap
         private readonly Task logsPollingTask;
         private readonly Task metricsPollingTask;
 
-        private ImmutableArray<Channel<Span>> traceSubscribers = ImmutableArray<Channel<Span>>.Empty;
-        private ImmutableArray<Channel<LogRecord>> logSubscribers = ImmutableArray<Channel<LogRecord>>.Empty;
-        private ImmutableArray<Channel<Metric>> metricSubscribers = ImmutableArray<Channel<Metric>>.Empty;
+        private ImmutableArray<Channel<ResourceSpans>> traceSubscribers = ImmutableArray<Channel<ResourceSpans>>.Empty;
+        private ImmutableArray<Channel<ResourceLogs>> logSubscribers = ImmutableArray<Channel<ResourceLogs>>.Empty;
+        private ImmutableArray<Channel<ResourceMetrics>> metricSubscribers = ImmutableArray<Channel<ResourceMetrics>>.Empty;
 
         private readonly List<(Func<Span, Resource?, InstrumentationScope?, bool> predicate, TaskCompletionSource<Span> completionSource)> traceAwaiters = new();
         private readonly Lock traceAwaitersLock = new();
@@ -145,11 +145,11 @@ namespace OtelTap
         }
 
         /// <summary>
-        /// Enumerates through all received traces
+        /// Enumerates through all received traces (spans grouped with their resource and instrumentation scopes)
         /// </summary>
-        public async IAsyncEnumerable<Span> StreamTraces([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public async IAsyncEnumerable<ResourceSpans> StreamTraces([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var channel = Channel.CreateUnbounded<Span>(
+            var channel = Channel.CreateUnbounded<ResourceSpans>(
                 new UnboundedChannelOptions
                 {
                     SingleReader = true,
@@ -159,9 +159,9 @@ namespace OtelTap
             Subscribe(ref this.traceSubscribers, channel);
             try
             {
-                await foreach (var span in channel.Reader.ReadAllAsync(cancellationToken))
+                await foreach (var resourceSpans in channel.Reader.ReadAllAsync(cancellationToken))
                 {
-                    yield return span;
+                    yield return resourceSpans;
                 }
             }
             finally
@@ -171,11 +171,11 @@ namespace OtelTap
         }
 
         /// <summary>
-        /// Enumerates through all received logs
+        /// Enumerates through all received logs (log records grouped with their resource and instrumentation scopes)
         /// </summary>
-        public async IAsyncEnumerable<LogRecord> StreamLogs([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public async IAsyncEnumerable<ResourceLogs> StreamLogs([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var channel = Channel.CreateUnbounded<LogRecord>(
+            var channel = Channel.CreateUnbounded<ResourceLogs>(
                 new UnboundedChannelOptions
                 {
                     SingleReader = true,
@@ -185,9 +185,9 @@ namespace OtelTap
             Subscribe(ref this.logSubscribers, channel);
             try
             {
-                await foreach (var log in channel.Reader.ReadAllAsync(cancellationToken))
+                await foreach (var resourceLogs in channel.Reader.ReadAllAsync(cancellationToken))
                 {
-                    yield return log;
+                    yield return resourceLogs;
                 }
             }
             finally
@@ -197,11 +197,11 @@ namespace OtelTap
         }
 
         /// <summary>
-        /// Enumerates through all received metrics
+        /// Enumerates through all received metrics (metrics grouped with their resource and instrumentation scopes)
         /// </summary>
-        public async IAsyncEnumerable<Metric> StreamMetrics([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public async IAsyncEnumerable<ResourceMetrics> StreamMetrics([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var channel = Channel.CreateUnbounded<Metric>(
+            var channel = Channel.CreateUnbounded<ResourceMetrics>(
                 new UnboundedChannelOptions
                 {
                     SingleReader = true,
@@ -211,9 +211,9 @@ namespace OtelTap
             Subscribe(ref this.metricSubscribers, channel);
             try
             {
-                await foreach (var log in channel.Reader.ReadAllAsync(cancellationToken))
+                await foreach (var resourceMetrics in channel.Reader.ReadAllAsync(cancellationToken))
                 {
-                    yield return log;
+                    yield return resourceMetrics;
                 }
             }
             finally
@@ -401,16 +401,16 @@ namespace OtelTap
                 // To save time, parsing directly from raw bytes. This is unsafe - hence AllowUnsafeBlocks=true
                 var resourceSpans = ResourceSpans.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
 
+                // Notifying all subscribers
+                foreach (var channel in this.traceSubscribers)
+                {
+                    channel.Writer.TryWrite(resourceSpans);
+                }
+
                 foreach (var scopeSpans in resourceSpans.ScopeSpans)
                 {
                     foreach (var span in scopeSpans.Spans)
                     {
-                        // Notifying all subscribers
-                        foreach (var channel in this.traceSubscribers)
-                        {
-                            channel.Writer.TryWrite(span);
-                        }
-
                         // Notifying all awaiters
                         lock (this.traceAwaitersLock)
                         {
@@ -460,16 +460,16 @@ namespace OtelTap
                 // To save time, parsing directly from raw bytes. This is unsafe - hence AllowUnsafeBlocks=true
                 var resourceLogs = ResourceLogs.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
 
+                // Notifying all subscribers
+                foreach (var channel in this.logSubscribers)
+                {
+                    channel.Writer.TryWrite(resourceLogs);
+                }
+
                 foreach (var scopeLogs in resourceLogs.ScopeLogs)
                 {
                     foreach (var log in scopeLogs.LogRecords)
                     {
-                        // Notifying all subscribers
-                        foreach (var channel in this.logSubscribers)
-                        {
-                            channel.Writer.TryWrite(log);
-                        }
-
                         // Notifying all awaiters
                         lock (this.logAwaitersLock)
                         {
@@ -519,16 +519,16 @@ namespace OtelTap
                 // To save time, parsing directly from raw bytes. This is unsafe - hence AllowUnsafeBlocks=true
                 var resourceMetrics = ResourceMetrics.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
 
+                // Notifying all subscribers
+                foreach (var channel in this.metricSubscribers)
+                {
+                    channel.Writer.TryWrite(resourceMetrics);
+                }
+
                 foreach (var scopeMetrics in resourceMetrics.ScopeMetrics)
                 {
                     foreach (var metric in scopeMetrics.Metrics)
                     {
-                        // Notifying all subscribers
-                        foreach (var channel in this.metricSubscribers)
-                        {
-                            channel.Writer.TryWrite(metric);
-                        }
-
                         // Notifying all awaiters
                         lock (this.metricAwaitersLock)
                         {

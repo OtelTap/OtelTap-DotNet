@@ -35,7 +35,7 @@ When testing a service that emits OpenTelemetry data, you usually want to:
 `OtelTapHttpProtobufReceiver` is a thin, safe C# wrapper around the native `oteltap_core` library (built from [OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust)), which it calls via `LibraryImport`/P/Invoke (see `OtelTap/OtelTapCore.cs`). Under the hood, `oteltap_core` listens on `127.0.0.1:<port>` for standard OTLP/HTTP protobuf requests (`/v1/traces`, `/v1/logs`, `/v1/metrics`), decodes them, and hands each item back to .NET, which:
 
 - Parses it into the corresponding generated OTLP protobuf group (`ResourceSpans`, `ResourceLogs`, or `ResourceMetrics`).
-- Flattens each group into individual `Span`, `LogRecord`, and `Metric` items for the stream and await APIs. Await predicates also receive the item's resource and instrumentation scope; streams yield the bare item only.
+- Streams each group as-is via `StreamTraces`/`StreamLogs`/`StreamMetrics`, and matches individual `Span`, `LogRecord`, and `Metric` items (together with their resource and instrumentation scope) against `AwaitTraceAsync`/`AwaitLogAsync`/`AwaitMetricAsync` predicates.
 - Optionally prints it to the console as NDJSON and/or re-emits it to another OTLP/HTTP endpoint, both handled natively by `oteltap_core`.
 
 Background polling loops (one per signal type) continuously pull decoded items from the native library and dispatch them; `Dispose()` stops the receiver, cancels the polling loops, and releases the native handle.
@@ -82,10 +82,13 @@ var span = await receiver.AwaitTraceAsync(
         && scope?.Name == "store.checkout",
     cancellationToken);
 
-// ...or stream everything as it arrives:
-await foreach (var log in receiver.StreamLogs(cancellationToken))
+// ...or stream everything as it arrives (log records grouped with their resource and scopes):
+await foreach (var resourceLogs in receiver.StreamLogs(cancellationToken))
 {
-    Console.WriteLine(log.Body);
+    foreach (var log in resourceLogs.ScopeLogs.SelectMany(s => s.LogRecords))
+    {
+        Console.WriteLine(log.Body);
+    }
 }
 
 receiver.Dispose();
@@ -94,11 +97,11 @@ receiver.Dispose();
 | Member | Purpose |
 |---|---|
 | `OtelTapHttpProtobufReceiver.Start(settings)` / `StartAsync(settings)` | Starts a receiver on `settings.HttpPort`. Pass `0` to let the OS choose a free port; read the bound port from `receiver.HttpPort`. On a port conflict, `OtelTapInitializationException.ErrorCode` is `OtelTapStatus.PortTaken`. |
-| `StreamTraces(cancellationToken)` / `StreamLogs(...)` / `StreamMetrics(...)` | Returns an `IAsyncEnumerable<T>` yielding every received item of that signal type. |
+| `StreamTraces(cancellationToken)` / `StreamLogs(...)` / `StreamMetrics(...)` | Returns an `IAsyncEnumerable` of every received `ResourceSpans` / `ResourceLogs` / `ResourceMetrics` (items grouped with their resource and instrumentation scopes). |
 | `AwaitTraceAsync(predicate, cancellationToken)` / `AwaitLogAsync(...)` / `AwaitMetricAsync(...)` | Awaits one matching item. The predicate is `(item, resource, scope) => ...`; missing resource or scope metadata is passed as `null`. |
 | `Dispose()` | Stops the receiver, cancels background polling, and releases the native handle. |
 
-`Span`, `LogRecord`, and `Metric` are the standard `opentelemetry-proto` generated types (see `OtelTap/GeneratedOtlpProtobuf/`), so all the usual item-level fields (attributes, status, etc.) are available directly on the objects you await or stream.
+All of these are the standard `opentelemetry-proto` generated types (see `OtelTap/GeneratedOtlpProtobuf/`), so all the usual fields (attributes, status, etc.) are available directly on the objects you await or stream.
 
 ## Prerequisites & building from source
 
