@@ -380,7 +380,7 @@ namespace OtelTap
             {
                 if (this.handle == null)
                 {
-                    var exception = new OtelTapPollingException($"OtelTapHttpProtobufReceiver is not running", 0);
+                    var exception = new OtelTapPollingException($"OtelTapHttpProtobufReceiver is not running", OtelTapStatus.InvalidHandle);
                     this.log(exception.Message, exception);
                     break;
                 }
@@ -388,7 +388,7 @@ namespace OtelTap
                 int status = OtelTapCore.oteltap_poll_trace(this.handle.Value, PollIntervalInMs, out nint buf, out nuint len);
                 if (status < 0)
                 {
-                    var exception = new OtelTapPollingException($"oteltap_poll_trace() failed. Error code: {status}", status);
+                    var exception = new OtelTapPollingException($"oteltap_poll_trace() failed. Error code: {(OtelTapStatus)status}", (OtelTapStatus)status);
                     this.log(exception.Message, exception);
                     break;
                 }
@@ -439,7 +439,7 @@ namespace OtelTap
             {
                 if (this.handle == null)
                 {
-                    var exception = new OtelTapPollingException($"OtelTapHttpProtobufReceiver is not running", 0);
+                    var exception = new OtelTapPollingException($"OtelTapHttpProtobufReceiver is not running", OtelTapStatus.InvalidHandle);
                     this.log(exception.Message, exception);
                     break;
                 }
@@ -447,7 +447,7 @@ namespace OtelTap
                 int status = OtelTapCore.oteltap_poll_log(this.handle.Value, PollIntervalInMs, out nint buf, out nuint len);
                 if (status < 0)
                 {
-                    var exception = new OtelTapPollingException($"oteltap_poll_log() failed. Error code: {status}", status);
+                    var exception = new OtelTapPollingException($"oteltap_poll_log() failed. Error code: {(OtelTapStatus)status}", (OtelTapStatus)status);
                     this.log(exception.Message, exception);
                     break;
                 }
@@ -498,7 +498,7 @@ namespace OtelTap
             {
                 if (this.handle == null)
                 {
-                    var exception = new OtelTapPollingException($"OtelTapHttpProtobufReceiver is not running", 0);
+                    var exception = new OtelTapPollingException($"OtelTapHttpProtobufReceiver is not running", OtelTapStatus.InvalidHandle);
                     this.log(exception.Message, exception);
                     break;
                 }
@@ -506,7 +506,7 @@ namespace OtelTap
                 int status = OtelTapCore.oteltap_poll_metric(this.handle.Value, PollIntervalInMs, out nint buf, out nuint len);
                 if (status < 0)
                 {
-                    var exception = new OtelTapPollingException($"oteltap_poll_metric() failed. Error code: {status}", status);
+                    var exception = new OtelTapPollingException($"oteltap_poll_metric() failed. Error code: {(OtelTapStatus)status}", (OtelTapStatus)status);
                     this.log(exception.Message, exception);
                     break;
                 }

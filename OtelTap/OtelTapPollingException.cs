@@ -9,9 +9,9 @@ namespace OtelTap
         /// <summary>
         /// Error code returned by oteltap_core
         /// </summary>
-        public int ErrorCode { get; set; }
+        public OtelTapStatus ErrorCode { get; set; }
 
-        public OtelTapPollingException(string message, int errorCode) : base(message)
+        public OtelTapPollingException(string message, OtelTapStatus errorCode) : base(message)
         {
             this.ErrorCode = errorCode;
         }
