@@ -2,8 +2,10 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Metrics.V1;
+using OpenTelemetry.Proto.Resource.V1;
 using OpenTelemetry.Proto.Trace.V1;
 
 namespace OtelTap
@@ -29,18 +31,24 @@ namespace OtelTap
         private ImmutableArray<Channel<LogRecord>> logSubscribers = ImmutableArray<Channel<LogRecord>>.Empty;
         private ImmutableArray<Channel<Metric>> metricSubscribers = ImmutableArray<Channel<Metric>>.Empty;
 
-        private readonly List<(Func<Span, bool> predicate, TaskCompletionSource<Span> completionSource)> traceAwaiters = new();
+        private readonly List<(Func<Span, Resource?, InstrumentationScope?, bool> predicate, TaskCompletionSource<Span> completionSource)> traceAwaiters = new();
         private readonly Lock traceAwaitersLock = new();
 
-        private readonly List<(Func<LogRecord, bool> predicate, TaskCompletionSource<LogRecord> completionSource)> logAwaiters = new();
+        private readonly List<(Func<LogRecord, Resource?, InstrumentationScope?, bool> predicate, TaskCompletionSource<LogRecord> completionSource)> logAwaiters = new();
         private readonly Lock logAwaitersLock = new();
 
-        private readonly List<(Func<Metric, bool> predicate, TaskCompletionSource<Metric> completionSource)> metricAwaiters = new();
+        private readonly List<(Func<Metric, Resource?, InstrumentationScope?, bool> predicate, TaskCompletionSource<Metric> completionSource)> metricAwaiters = new();
         private readonly Lock metricAwaitersLock = new();
 
-        private OtelTapHttpProtobufReceiver(ulong handle, Action<string, Exception?>? log)
+        /// <summary>
+        /// The HTTP port the receiver actually listens on (useful when started with HttpPort = 0)
+        /// </summary>
+        public int HttpPort { get; }
+
+        private OtelTapHttpProtobufReceiver(ulong handle, ushort port, Action<string, Exception?>? log)
         {
             this.handle = handle;
+            this.HttpPort = port;
 
             if (log != null)
             {
@@ -82,6 +90,11 @@ namespace OtelTap
         /// <exception cref="OtelTapInitializationException"></exception>
         public static OtelTapHttpProtobufReceiver Start(OtelTapHttpProtobufReceiverSettings settings)
         {
+            if (settings.HttpPort < 0 || settings.HttpPort > ushort.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(settings), settings.HttpPort, "HttpPort must be in the range 0..65535");
+            }
+
             var status = OtelTapCore.oteltap_start_receiving_http_protobuf(
                 (ushort)settings.HttpPort,
                 (settings.PrintTracesAsNdjson ? OtelTapFlags.PrintTracesAsNdjson : OtelTapFlags.None) |
@@ -97,11 +110,22 @@ namespace OtelTap
             if (status < 0)
             {
                 throw new OtelTapInitializationException(
-                    $"oteltap_start_receiving_http_protobuf() failed. Error code: {status}",
-                    status);
+                    $"oteltap_start_receiving_http_protobuf() failed. Error code: {(OtelTapStatus)status}",
+                    (OtelTapStatus)status);
+            }
+
+            // Getting the actual port (differs from the requested one if 0 was passed)
+            status = OtelTapCore.oteltap_get_port(handle, out ushort port);
+            if (status < 0)
+            {
+                OtelTapCore.oteltap_stop_receiving(handle);
+
+                throw new OtelTapInitializationException(
+                    $"oteltap_get_port() failed. Error code: {(OtelTapStatus)status}",
+                    (OtelTapStatus)status);
             }
             
-            return new OtelTapHttpProtobufReceiver(handle, settings.Log);
+            return new OtelTapHttpProtobufReceiver(handle, port, settings.Log);
         }
 
         /// <summary>
@@ -201,10 +225,10 @@ namespace OtelTap
         /// <summary>
         /// Awaits a trace that matches the given predicate.
         /// </summary>
-        /// <param name="predicate">Predicate to be matched against incoming traces</param>
+        /// <param name="predicate">Predicate to be matched against incoming traces. Also receives the span's resource and instrumentation scope (null if not provided by the sender).</param>
         /// <param name="cancellationToken">Cancellation token to cancel the await operation</param>
         /// <returns>Task that completes with the matching trace span</returns>
-        public Task<Span> AwaitTraceAsync(Func<Span, bool> predicate, CancellationToken cancellationToken = default)
+        public Task<Span> AwaitTraceAsync(Func<Span, Resource?, InstrumentationScope?, bool> predicate, CancellationToken cancellationToken = default)
         {
             var completionSource = new TaskCompletionSource<Span>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -228,10 +252,10 @@ namespace OtelTap
         /// <summary>
         /// Awaits a log that matches the given predicate.
         /// </summary>
-        /// <param name="predicate">Predicate to be matched against incoming logs</param>
+        /// <param name="predicate">Predicate to be matched against incoming logs. Also receives the log record's resource and instrumentation scope (null if not provided by the sender).</param>
         /// <param name="cancellationToken">Cancellation token to cancel the await operation</param>
         /// <returns>Task that completes with the matching log record</returns>
-        public Task<LogRecord> AwaitLogAsync(Func<LogRecord, bool> predicate, CancellationToken cancellationToken = default)
+        public Task<LogRecord> AwaitLogAsync(Func<LogRecord, Resource?, InstrumentationScope?, bool> predicate, CancellationToken cancellationToken = default)
         {
             var completionSource = new TaskCompletionSource<LogRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -255,10 +279,10 @@ namespace OtelTap
         /// <summary>
         /// Awaits a metric that matches the given predicate.
         /// </summary>
-        /// <param name="predicate">Predicate to be matched against incoming metrics</param>
+        /// <param name="predicate">Predicate to be matched against incoming metrics. Also receives the metric's resource and instrumentation scope (null if not provided by the sender).</param>
         /// <param name="cancellationToken">Cancellation token to cancel the await operation</param>
         /// <returns>Task that completes with the matching metric</returns>
-        public Task<Metric> AwaitMetricAsync(Func<Metric, bool> predicate, CancellationToken cancellationToken = default)
+        public Task<Metric> AwaitMetricAsync(Func<Metric, Resource?, InstrumentationScope?, bool> predicate, CancellationToken cancellationToken = default)
         {
             var completionSource = new TaskCompletionSource<Metric>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -375,28 +399,34 @@ namespace OtelTap
                 }
 
                 // To save time, parsing directly from raw bytes. This is unsafe - hence AllowUnsafeBlocks=true
-                var span = Span.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
+                var resourceSpans = ResourceSpans.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
 
-                // Notifying all subscribers
-                foreach (var channel in this.traceSubscribers)
+                foreach (var scopeSpans in resourceSpans.ScopeSpans)
                 {
-                    channel.Writer.TryWrite(span);
-                }
-
-                // Notifying all awaiters
-                lock (this.traceAwaitersLock)
-                {
-                    for (int i = 0; i < this.traceAwaiters.Count; i++)
+                    foreach (var span in scopeSpans.Spans)
                     {
-                        var (predicate, completionSource) = this.traceAwaiters[i];
-
-                        // If there's an awaiter for this span, complete it and remove it from the list.
-                        // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
-                        if (predicate(span))
+                        // Notifying all subscribers
+                        foreach (var channel in this.traceSubscribers)
                         {
-                            completionSource.TrySetResult(span);
-                            this.traceAwaiters.RemoveAt(i);
-                            break;
+                            channel.Writer.TryWrite(span);
+                        }
+
+                        // Notifying all awaiters
+                        lock (this.traceAwaitersLock)
+                        {
+                            for (int i = 0; i < this.traceAwaiters.Count; i++)
+                            {
+                                var (predicate, completionSource) = this.traceAwaiters[i];
+
+                                // If there's an awaiter for this span, complete it and remove it from the list.
+                                // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
+                                if (predicate(span, resourceSpans.Resource, scopeSpans.Scope))
+                                {
+                                    completionSource.TrySetResult(span);
+                                    this.traceAwaiters.RemoveAt(i);
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -428,28 +458,34 @@ namespace OtelTap
                 }
 
                 // To save time, parsing directly from raw bytes. This is unsafe - hence AllowUnsafeBlocks=true
-                var log = LogRecord.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
+                var resourceLogs = ResourceLogs.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
 
-                // Notifying all subscribers
-                foreach (var channel in this.logSubscribers)
+                foreach (var scopeLogs in resourceLogs.ScopeLogs)
                 {
-                    channel.Writer.TryWrite(log);
-                }
-
-                // Notifying all awaiters
-                lock (this.logAwaitersLock)
-                {
-                    for (int i = 0; i < this.logAwaiters.Count; i++)
+                    foreach (var log in scopeLogs.LogRecords)
                     {
-                        var (predicate, completionSource) = this.logAwaiters[i];
-
-                        // If there's an awaiter for this log, complete it and remove it from the list.
-                        // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
-                        if (predicate(log))
+                        // Notifying all subscribers
+                        foreach (var channel in this.logSubscribers)
                         {
-                            completionSource.TrySetResult(log);
-                            this.logAwaiters.RemoveAt(i);
-                            break;
+                            channel.Writer.TryWrite(log);
+                        }
+
+                        // Notifying all awaiters
+                        lock (this.logAwaitersLock)
+                        {
+                            for (int i = 0; i < this.logAwaiters.Count; i++)
+                            {
+                                var (predicate, completionSource) = this.logAwaiters[i];
+
+                                // If there's an awaiter for this log, complete it and remove it from the list.
+                                // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
+                                if (predicate(log, resourceLogs.Resource, scopeLogs.Scope))
+                                {
+                                    completionSource.TrySetResult(log);
+                                    this.logAwaiters.RemoveAt(i);
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -481,28 +517,34 @@ namespace OtelTap
                 }
 
                 // To save time, parsing directly from raw bytes. This is unsafe - hence AllowUnsafeBlocks=true
-                var metric = Metric.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
+                var resourceMetrics = ResourceMetrics.Parser.ParseFrom(new ReadOnlySpan<byte>((void*)buf, (int)len));
 
-                // Notifying all subscribers
-                foreach (var channel in this.metricSubscribers)
+                foreach (var scopeMetrics in resourceMetrics.ScopeMetrics)
                 {
-                    channel.Writer.TryWrite(metric);
-                }
-
-                // Notifying all awaiters
-                lock (this.metricAwaitersLock)
-                {
-                    for (int i = 0; i < this.metricAwaiters.Count; i++)
+                    foreach (var metric in scopeMetrics.Metrics)
                     {
-                        var (predicate, completionSource) = this.metricAwaiters[i];
-
-                        // If there's an awaiter for this metric, complete it and remove it from the list.
-                        // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
-                        if (predicate(metric))
+                        // Notifying all subscribers
+                        foreach (var channel in this.metricSubscribers)
                         {
-                            completionSource.TrySetResult(metric);
-                            this.metricAwaiters.RemoveAt(i);
-                            break;
+                            channel.Writer.TryWrite(metric);
+                        }
+
+                        // Notifying all awaiters
+                        lock (this.metricAwaitersLock)
+                        {
+                            for (int i = 0; i < this.metricAwaiters.Count; i++)
+                            {
+                                var (predicate, completionSource) = this.metricAwaiters[i];
+
+                                // If there's an awaiter for this metric, complete it and remove it from the list.
+                                // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
+                                if (predicate(metric, resourceMetrics.Resource, scopeMetrics.Scope))
+                                {
+                                    completionSource.TrySetResult(metric);
+                                    this.metricAwaiters.RemoveAt(i);
+                                    break;
+                                }
+                            }
                         }
                     }
                 }

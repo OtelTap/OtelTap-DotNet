@@ -27,20 +27,20 @@ When testing a service that emits OpenTelemetry data, you usually want to:
 
 - **Receives** OTLP/HTTP (protobuf) traces, logs, and metrics on a local port.
 - Lets you **await** a specific span/log/metric matching a predicate, or **stream** everything as an `IAsyncEnumerable`.
-- **Prints incoming telemetry to the console as NDJSON**, one compact JSON object per line — handy for humans, CI logs, and AI coding agents ("copilots") tailing test output.
-- **Re-emits** everything it receives to another OTLP/HTTP endpoint, so your usual pipelines/visualizers keep working unmodified while the tap is attached.
+- **Prints incoming telemetry to the console as NDJSON**, one line per span, log record, or metric, with its resource and instrumentation scope.
+- **Re-emits** everything it receives to another OTLP/HTTP or HTTPS endpoint and forwards application headers such as `Authorization`. HTTPS endpoints must use certificates trusted by public roots.
 
 ## How it works
 
 `OtelTapHttpProtobufReceiver` is a thin, safe C# wrapper around the native `oteltap_core` library (built from [OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust)), which it calls via `LibraryImport`/P/Invoke (see `OtelTap/OtelTapCore.cs`). Under the hood, `oteltap_core` listens on `127.0.0.1:<port>` for standard OTLP/HTTP protobuf requests (`/v1/traces`, `/v1/logs`, `/v1/metrics`), decodes them, and hands each item back to .NET, which:
 
-- Parses it into the corresponding generated OTLP protobuf message (`Span`, `LogRecord`, `Metric` — see `OtelTap/GeneratedOtlpProtobuf/`).
-- Fans it out to any active `StreamTraces`/`StreamLogs`/`StreamMetrics` subscribers and any matching `AwaitTraceAsync`/`AwaitLogAsync`/`AwaitMetricAsync` predicates.
+- Parses it into the corresponding generated OTLP protobuf group (`ResourceSpans`, `ResourceLogs`, or `ResourceMetrics`).
+- Flattens each group into individual `Span`, `LogRecord`, and `Metric` items for the stream and await APIs. Await predicates also receive the item's resource and instrumentation scope; streams yield the bare item only.
 - Optionally prints it to the console as NDJSON and/or re-emits it to another OTLP/HTTP endpoint, both handled natively by `oteltap_core`.
 
 Background polling loops (one per signal type) continuously pull decoded items from the native library and dispatch them; `Dispose()` stops the receiver, cancels the polling loops, and releases the native handle.
 
-> **Note:** only the **OTLP/HTTP protobuf** transport is supported (`Content-Type: application/x-protobuf`) — this is the recommended encoding for OTLP over HTTP (the OTLP spec treats HTTP/JSON as debug-only). OTLP/gRPC is not implemented.
+> **Note:** only the **OTLP/HTTP protobuf** transport is supported (`Content-Type: application/x-protobuf`). Request bodies can be uncompressed or gzip-compressed (`Content-Encoding: gzip`). OTLP/gRPC is not implemented.
 
 ## Installation
 
@@ -75,8 +75,12 @@ var receiver = OtelTapHttpProtobufReceiver.Start(new OtelTapHttpProtobufReceiver
 
 // ... exercise the system under test, which sends OTLP to http://localhost:4318 ...
 
-// Await a specific span matching a predicate:
-var span = await receiver.AwaitTraceAsync(s => s.Name == "checkout", cancellationToken);
+// Await one span from a specific service and instrumentation scope:
+var span = await receiver.AwaitTraceAsync(
+    (item, resource, scope) => item.Name == "checkout"
+        && resource?.Attributes.Any(a => a.Key == "service.name" && a.Value?.StringValue == "store") == true
+        && scope?.Name == "store.checkout",
+    cancellationToken);
 
 // ...or stream everything as it arrives:
 await foreach (var log in receiver.StreamLogs(cancellationToken))
@@ -89,17 +93,17 @@ receiver.Dispose();
 
 | Member | Purpose |
 |---|---|
-| `OtelTapHttpProtobufReceiver.Start(settings)` / `StartAsync(settings)` | Starts a receiver on `settings.HttpPort`. Throws `OtelTapInitializationException` on failure. |
+| `OtelTapHttpProtobufReceiver.Start(settings)` / `StartAsync(settings)` | Starts a receiver on `settings.HttpPort`. Pass `0` to let the OS choose a free port; read the bound port from `receiver.HttpPort`. On a port conflict, `OtelTapInitializationException.ErrorCode` is `OtelTapStatus.PortTaken`. |
 | `StreamTraces(cancellationToken)` / `StreamLogs(...)` / `StreamMetrics(...)` | Returns an `IAsyncEnumerable<T>` yielding every received item of that signal type. |
-| `AwaitTraceAsync(predicate, cancellationToken)` / `AwaitLogAsync(...)` / `AwaitMetricAsync(...)` | Returns a `Task<T>` that completes as soon as a received item matches `predicate`. |
+| `AwaitTraceAsync(predicate, cancellationToken)` / `AwaitLogAsync(...)` / `AwaitMetricAsync(...)` | Awaits one matching item. The predicate is `(item, resource, scope) => ...`; missing resource or scope metadata is passed as `null`. |
 | `Dispose()` | Stops the receiver, cancels background polling, and releases the native handle. |
 
-`Span`, `LogRecord`, and `Metric` are the standard `opentelemetry-proto` generated types (see `OtelTap/GeneratedOtlpProtobuf/`), so all the usual fields (attributes, status, resource, etc.) are available directly on the objects you await or stream.
+`Span`, `LogRecord`, and `Metric` are the standard `opentelemetry-proto` generated types (see `OtelTap/GeneratedOtlpProtobuf/`), so all the usual item-level fields (attributes, status, etc.) are available directly on the objects you await or stream.
 
 ## Prerequisites & building from source
 
 - [.NET SDK](https://dotnet.microsoft.com/) — targets `net10.0`.
-- [Rust toolchain](https://rustup.rs/) — edition 2024, so **Rust 1.85 or newer** — required to build the native `oteltap_core` dependency.
+- [Rust toolchain](https://rustup.rs/) — **Rust 1.88 or newer** — required to build the native `oteltap_core` dependency.
 - A checkout of **[OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust) as a sibling directory** to this repo — i.e. both `OtelTap-Rust/` and `OtelTap-DotNet/` under the same parent folder — since `OtelTap.csproj` builds `oteltap-core` from `../../OtelTap-Rust/oteltap-core` (relative to the `OtelTap/` project folder) via `cargo build --release` as a pre-build step.
 
 ```
@@ -126,6 +130,7 @@ OtelTap-DotNet/
     ├── OtelTapHttpProtobufReceiver.cs           # Public API: Start/StartAsync, Stream*, Await*, Dispose
     ├── OtelTapHttpProtobufReceiverSettings.cs   # Settings record passed to Start/StartAsync
     ├── OtelTapInitializationException.cs        # Thrown when the native receiver fails to start
+    ├── OtelTapStatus.cs                         # Status codes returned by oteltap_core
     ├── OtelTapPollingException.cs                # Thrown when polling the native receiver fails
     ├── GeneratedOtlpProtobuf/                   # Generated opentelemetry-proto C# types (Trace, Logs, Metrics, Resource, Common)
     └── OtelTap.csproj                           # Builds oteltap-core (Rust) as a pre-build step

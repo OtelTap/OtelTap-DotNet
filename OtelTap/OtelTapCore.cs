@@ -65,19 +65,25 @@ namespace OtelTap
         public static partial int oteltap_stop_receiving(ulong handle);
 
         /// <summary>
-        /// Polls for a trace span. On success, out_buf/out_len describe a protobuf-encoded Span
+        /// Gets the port the receiver actually bound to.
+        /// </summary>
+        [LibraryImport(OtelTapLibraryFileName)]
+        public static partial int oteltap_get_port(ulong handle, out ushort port);
+
+        /// <summary>
+        /// Polls for a protobuf-encoded ResourceSpans message.
         /// </summary>
         [LibraryImport(OtelTapLibraryFileName)]
         public static partial int oteltap_poll_trace(ulong handle, ulong timeoutMs, out nint outBuf, out nuint outLen);
 
         /// <summary>
-        /// Polls for a log record. Same buffer ownership rules as oteltap_poll_trace.
+        /// Polls for a protobuf-encoded ResourceLogs message.
         /// </summary>
         [LibraryImport(OtelTapLibraryFileName)]
         public static partial int oteltap_poll_log(ulong handle, ulong timeoutMs, out nint outBuf, out nuint outLen);
 
         /// <summary>
-        /// Polls for a metric. Same buffer ownership rules as oteltap_poll_trace.
+        /// Polls for a protobuf-encoded ResourceMetrics message.
         /// </summary>
         [LibraryImport(OtelTapLibraryFileName)]
         public static partial int oteltap_poll_metric(ulong handle, ulong timeoutMs, out nint outBuf, out nuint outLen);
