@@ -98,7 +98,7 @@ receiver.Dispose();
 |---|---|
 | `OtelTapHttpProtobufReceiver.Start(settings)` / `StartAsync(settings)` | Starts a receiver on `settings.HttpPort`. Pass `0` to let the OS choose a free port; read the bound port from `receiver.HttpPort`. On a port conflict, `OtelTapInitializationException.ErrorCode` is `OtelTapStatus.PortTaken`. |
 | `StreamTraces(cancellationToken)` / `StreamLogs(...)` / `StreamMetrics(...)` | Returns an `IAsyncEnumerable` of every received `ResourceSpans` / `ResourceLogs` / `ResourceMetrics` (items grouped with their resource and instrumentation scopes). |
-| `AwaitTraceAsync(predicate, cancellationToken)` / `AwaitLogAsync(...)` / `AwaitMetricAsync(...)` | Awaits one matching item. The predicate is `(item, resource, scope) => ...`; missing resource or scope metadata is passed as `null`. |
+| `AwaitTraceAsync(predicate, cancellationToken)` / `AwaitLogAsync(...)` / `AwaitMetricAsync(...)` | Awaits one matching item. The predicate is `(item, resource, scope) => ...`; missing resource or scope metadata is passed as `null`. If the predicate throws, that await fails with the exception, and delivery to other awaiters and streams continues. |
 | `Dispose()` | Stops the receiver, cancels background polling, and releases the native handle. |
 
 All of these are the standard `opentelemetry-proto` generated types (see `OtelTap/GeneratedOtlpProtobuf/`), so all the usual fields (attributes, status, etc.) are available directly on the objects you await or stream.

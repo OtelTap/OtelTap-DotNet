@@ -420,11 +420,20 @@ namespace OtelTap
 
                                 // If there's an awaiter for this span, complete it and remove it from the list.
                                 // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
-                                if (predicate(span, resourceSpans.Resource, scopeSpans.Scope))
+                                try
                                 {
-                                    completionSource.TrySetResult(span);
-                                    this.traceAwaiters.RemoveAt(i);
-                                    break;
+                                    if (predicate(span, resourceSpans.Resource, scopeSpans.Scope))
+                                    {
+                                        completionSource.TrySetResult(span);
+                                        this.traceAwaiters.RemoveAt(i);
+                                        break;
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    // Failing this awaiter, instead of letting the exception stop the polling loop
+                                    completionSource.TrySetException(ex);
+                                    this.traceAwaiters.RemoveAt(i--);
                                 }
                             }
                         }
@@ -479,11 +488,20 @@ namespace OtelTap
 
                                 // If there's an awaiter for this log, complete it and remove it from the list.
                                 // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
-                                if (predicate(log, resourceLogs.Resource, scopeLogs.Scope))
+                                try
                                 {
-                                    completionSource.TrySetResult(log);
-                                    this.logAwaiters.RemoveAt(i);
-                                    break;
+                                    if (predicate(log, resourceLogs.Resource, scopeLogs.Scope))
+                                    {
+                                        completionSource.TrySetResult(log);
+                                        this.logAwaiters.RemoveAt(i);
+                                        break;
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    // Failing this awaiter, instead of letting the exception stop the polling loop
+                                    completionSource.TrySetException(ex);
+                                    this.logAwaiters.RemoveAt(i--);
                                 }
                             }
                         }
@@ -538,11 +556,20 @@ namespace OtelTap
 
                                 // If there's an awaiter for this metric, complete it and remove it from the list.
                                 // Intentionally doing it only once - multiple awaiters must complete independently, and in order.
-                                if (predicate(metric, resourceMetrics.Resource, scopeMetrics.Scope))
+                                try
                                 {
-                                    completionSource.TrySetResult(metric);
-                                    this.metricAwaiters.RemoveAt(i);
-                                    break;
+                                    if (predicate(metric, resourceMetrics.Resource, scopeMetrics.Scope))
+                                    {
+                                        completionSource.TrySetResult(metric);
+                                        this.metricAwaiters.RemoveAt(i);
+                                        break;
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    // Failing this awaiter, instead of letting the exception stop the polling loop
+                                    completionSource.TrySetException(ex);
+                                    this.metricAwaiters.RemoveAt(i--);
                                 }
                             }
                         }

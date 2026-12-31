@@ -469,6 +469,115 @@ public class OtelTapHttpProtobufReceiverTests
     }
 
     [TestMethod]
+    public async Task AwaitTraceAsync_WhenPredicateThrows_FailsThatAwaitAndKeepsDelivering()
+    {
+        // Arrange
+
+        using var cts = new CancellationTokenSource(TestTimeout);
+        using var receiver = OtelTapHttpProtobufReceiver.Start(new OtelTapHttpProtobufReceiverSettings(HttpPort: 0));
+
+        await using var traces = receiver.StreamTraces(cts.Token).GetAsyncEnumerator();
+        var firstMoveNext = traces.MoveNextAsync();
+
+        // Throws on a span without the "http.route" attribute
+        var failingTask = receiver.AwaitTraceAsync((span, resource, scope) => span.Attributes.First(a => a.Key == "http.route") != null, cts.Token);
+        var firstSpanTask = receiver.AwaitTraceAsync((span, resource, scope) => span.Name == "first", cts.Token);
+        var secondSpanTask = receiver.AwaitTraceAsync((span, resource, scope) => span.Name == "second", cts.Token);
+
+        // Act
+
+        await PostAsync(receiver.HttpPort, "/v1/traces",
+            new ResourceSpans { ScopeSpans = { new ScopeSpans { Spans = { new Span { Name = "first" } } } } });
+
+        await PostAsync(receiver.HttpPort, "/v1/traces",
+            new ResourceSpans { ScopeSpans = { new ScopeSpans { Spans = { new Span { Name = "second" } } } } });
+
+        // Assert
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => failingTask);
+
+        // The span the failing predicate threw on still reaches other awaiters
+        Assert.AreEqual("first", (await firstSpanTask).Name);
+
+        // Polling goes on
+        Assert.AreEqual("second", (await secondSpanTask).Name);
+
+        Assert.IsTrue(await firstMoveNext);
+        Assert.IsTrue(await traces.MoveNextAsync());
+        Assert.AreEqual("second", traces.Current.ScopeSpans[0].Spans[0].Name);
+    }
+
+    [TestMethod]
+    public async Task AwaitLogAsync_WhenPredicateThrows_FailsThatAwaitAndKeepsDelivering()
+    {
+        // Arrange
+
+        using var cts = new CancellationTokenSource(TestTimeout);
+        using var receiver = OtelTapHttpProtobufReceiver.Start(new OtelTapHttpProtobufReceiverSettings(HttpPort: 0));
+
+        await using var logs = receiver.StreamLogs(cts.Token).GetAsyncEnumerator();
+        var firstMoveNext = logs.MoveNextAsync();
+
+        var failingTask = receiver.AwaitLogAsync((log, resource, scope) => log.Attributes.First(a => a.Key == "user.id") != null, cts.Token);
+        var firstLogTask = receiver.AwaitLogAsync((log, resource, scope) => log.Body.StringValue == "first", cts.Token);
+        var secondLogTask = receiver.AwaitLogAsync((log, resource, scope) => log.Body.StringValue == "second", cts.Token);
+
+        // Act
+
+        await PostAsync(receiver.HttpPort, "/v1/logs",
+            new ResourceLogs { ScopeLogs = { new ScopeLogs { LogRecords = { new LogRecord { Body = new AnyValue { StringValue = "first" } } } } } });
+
+        await PostAsync(receiver.HttpPort, "/v1/logs",
+            new ResourceLogs { ScopeLogs = { new ScopeLogs { LogRecords = { new LogRecord { Body = new AnyValue { StringValue = "second" } } } } } });
+
+        // Assert
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => failingTask);
+
+        Assert.AreEqual("first", (await firstLogTask).Body.StringValue);
+        Assert.AreEqual("second", (await secondLogTask).Body.StringValue);
+
+        Assert.IsTrue(await firstMoveNext);
+        Assert.IsTrue(await logs.MoveNextAsync());
+        Assert.AreEqual("second", logs.Current.ScopeLogs[0].LogRecords[0].Body.StringValue);
+    }
+
+    [TestMethod]
+    public async Task AwaitMetricAsync_WhenPredicateThrows_FailsThatAwaitAndKeepsDelivering()
+    {
+        // Arrange
+
+        using var cts = new CancellationTokenSource(TestTimeout);
+        using var receiver = OtelTapHttpProtobufReceiver.Start(new OtelTapHttpProtobufReceiverSettings(HttpPort: 0));
+
+        await using var metrics = receiver.StreamMetrics(cts.Token).GetAsyncEnumerator();
+        var firstMoveNext = metrics.MoveNextAsync();
+
+        var failingTask = receiver.AwaitMetricAsync((metric, resource, scope) => metric.Metadata.First(a => a.Key == "unit.kind") != null, cts.Token);
+        var firstMetricTask = receiver.AwaitMetricAsync((metric, resource, scope) => metric.Name == "first", cts.Token);
+        var secondMetricTask = receiver.AwaitMetricAsync((metric, resource, scope) => metric.Name == "second", cts.Token);
+
+        // Act
+
+        await PostAsync(receiver.HttpPort, "/v1/metrics",
+            new ResourceMetrics { ScopeMetrics = { new ScopeMetrics { Metrics = { new Metric { Name = "first" } } } } });
+
+        await PostAsync(receiver.HttpPort, "/v1/metrics",
+            new ResourceMetrics { ScopeMetrics = { new ScopeMetrics { Metrics = { new Metric { Name = "second" } } } } });
+
+        // Assert
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => failingTask);
+
+        Assert.AreEqual("first", (await firstMetricTask).Name);
+        Assert.AreEqual("second", (await secondMetricTask).Name);
+
+        Assert.IsTrue(await firstMoveNext);
+        Assert.IsTrue(await metrics.MoveNextAsync());
+        Assert.AreEqual("second", metrics.Current.ScopeMetrics[0].Metrics[0].Name);
+    }
+
+    [TestMethod]
     public async Task ReemitToUrls_ForwardTelemetryToGivenEndpoints()
     {
         // Arrange
