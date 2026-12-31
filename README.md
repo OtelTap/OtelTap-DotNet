@@ -52,7 +52,7 @@ dotnet add package OtelTap
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="OtelTap" Version="1.0.0" />
+  <PackageReference Include="OtelTap" Version="2.0.0" />
 </ItemGroup>
 ```
 

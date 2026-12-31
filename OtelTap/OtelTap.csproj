@@ -31,8 +31,8 @@
 
   <PropertyGroup>
     <!-- Pinned oteltap-core release, downloaded from crates.io and built locally via cargo -->
-    <OtelTapCoreVersion>0.1.0</OtelTapCoreVersion>
-    <OtelTapCoreSha256>C2EA43B6D46E6FE464F602B1CD0F29BEFEC4109C174055E9A6C87B2AAADA7192</OtelTapCoreSha256>
+    <OtelTapCoreVersion>2.0.0</OtelTapCoreVersion>
+    <OtelTapCoreSha256>2F2B6FCF5DC1611FCBEB059D2C8C794246AA5C3B2DC83204CDACCCA6A8BB5219</OtelTapCoreSha256>
     <OtelTapCorePackage>oteltap-core-$(OtelTapCoreVersion)</OtelTapCorePackage>
     <OtelTapCoreCrateUrl>https://static.crates.io/crates/oteltap-core/$(OtelTapCorePackage).crate</OtelTapCoreCrateUrl>
     <OtelTapCoreWorkDir>$(MSBuildProjectDirectory)\obj\oteltap-core</OtelTapCoreWorkDir>
