@@ -26,6 +26,10 @@ jobs:
             rid: win-x64
             target: x86_64-pc-windows-msvc
             lib_name: oteltap_core.dll
+          - os: windows-latest
+            rid: win-arm64
+            target: aarch64-pc-windows-msvc
+            lib_name: oteltap_core.dll
           - os: ubuntu-latest
             rid: linux-x64
             target: x86_64-unknown-linux-gnu
@@ -63,6 +67,13 @@ jobs:
           sudo apt-get install -y gcc-aarch64-linux-gnu
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
           echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      # The ring crate (a TLS dependency of oteltap-core) needs clang to build for aarch64-pc-windows-msvc.
+      # The runner image comes with LLVM preinstalled, this just makes sure its bin folder is on PATH.
+      - name: Put clang on PATH for win-arm64 cross-compilation
+        if: matrix.rid == 'win-arm64'
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\LLVM\bin"
 
       - name: Build oteltap-core from crates.io (${{ matrix.rid }})
         run: dotnet msbuild OtelTap/OtelTap.csproj -t:BuildOtelTapCore -p:OtelTapCoreRustTarget=${{ matrix.target }}
