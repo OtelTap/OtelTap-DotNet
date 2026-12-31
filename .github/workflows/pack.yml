@@ -1,4 +1,4 @@
-# Builds oteltap_core natively on Windows/Linux/macOS runners (cross-compiling where needed for
+# Builds the pinned oteltap-core crate (from crates.io) natively on Windows/Linux/macOS runners (cross-compiling where needed for
 # secondary architectures), assembles all of them into a single OtelTap.csproj "runtimes\" tree, and
 # packs one multi-platform OtelTap NuGet package containing every native binary. The resulting .nupkg
 # is uploaded as a workflow artifact.
@@ -46,8 +46,12 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Clone OtelTap-Rust
-        run: git clone https://github.com/OtelTap/OtelTap-Rust.git oteltap-rust
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
 
       - name: Install Rust target ${{ matrix.target }}
         run: rustup target add ${{ matrix.target }}
@@ -60,15 +64,14 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
           echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
 
-      - name: Build oteltap-core (${{ matrix.rid }})
-        working-directory: oteltap-rust/oteltap-core
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build oteltap-core from crates.io (${{ matrix.rid }})
+        run: dotnet msbuild OtelTap/OtelTap.csproj -t:BuildOtelTapCore -p:OtelTapCoreRustTarget=${{ matrix.target }}
 
       - name: Upload native binary (${{ matrix.rid }})
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.rid }}
-          path: oteltap-rust/oteltap-core/target/${{ matrix.target }}/release/${{ matrix.lib_name }}
+          path: OtelTap/obj/oteltap-core/target/${{ matrix.target }}/release/${{ matrix.lib_name }}
           if-no-files-found: error
 
   pack:

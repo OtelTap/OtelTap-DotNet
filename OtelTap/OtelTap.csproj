@@ -30,8 +30,18 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <!-- Path to the Rust-based oteltap-core project -->
-    <OtelTapCoreDir>..\..\OtelTap-Rust\oteltap-core</OtelTapCoreDir>
+    <!-- Pinned oteltap-core release, downloaded from crates.io and built locally via cargo -->
+    <OtelTapCoreVersion>0.1.0</OtelTapCoreVersion>
+    <OtelTapCoreSha256>C2EA43B6D46E6FE464F602B1CD0F29BEFEC4109C174055E9A6C87B2AAADA7192</OtelTapCoreSha256>
+    <OtelTapCorePackage>oteltap-core-$(OtelTapCoreVersion)</OtelTapCorePackage>
+    <OtelTapCoreCrateUrl>https://static.crates.io/crates/oteltap-core/$(OtelTapCorePackage).crate</OtelTapCoreCrateUrl>
+    <OtelTapCoreWorkDir>$(MSBuildProjectDirectory)\obj\oteltap-core</OtelTapCoreWorkDir>
+    <OtelTapCoreDir>$(OtelTapCoreWorkDir)\$(OtelTapCorePackage)</OtelTapCoreDir>
+    <OtelTapCoreTargetDir>$(OtelTapCoreWorkDir)\target</OtelTapCoreTargetDir>
+    <!-- Optionally set -p:OtelTapCoreRustTarget=<triple> to cross-compile (e.g. in CI); defaults to the host -->
+    <_OtelTapCoreCargoTargetArg Condition="'$(OtelTapCoreRustTarget)' != ''">--target $(OtelTapCoreRustTarget)</_OtelTapCoreCargoTargetArg>
+    <_OtelTapCoreReleaseDir Condition="'$(OtelTapCoreRustTarget)' != ''">$(OtelTapCoreTargetDir)\$(OtelTapCoreRustTarget)\release</_OtelTapCoreReleaseDir>
+    <_OtelTapCoreReleaseDir Condition="'$(OtelTapCoreRustTarget)' == ''">$(OtelTapCoreTargetDir)\release</_OtelTapCoreReleaseDir>
     <!-- Root folder where prebuilt, per-RID native binaries are staged for packing (see runtimes\<rid>\native\<file>) -->
     <OtelTapCoreRuntimesDir>runtimes</OtelTapCoreRuntimesDir>
     <!-- Current machine's RID, used to stage the locally-built native lib for packing when no CI-assembled runtimes\ tree exists -->
@@ -53,22 +63,37 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <OtelTapCoreDll>$(OtelTapCoreDir)\target\release\$(OtelTapCoreLibFileName)</OtelTapCoreDll>
+    <OtelTapCoreDll>$(_OtelTapCoreReleaseDir)\$(OtelTapCoreLibFileName)</OtelTapCoreDll>
   </PropertyGroup>
+
+  <!-- Downloads the pinned oteltap-core crate from crates.io (verifying its SHA-256) and extracts it under obj\. -->
+  <Target Name="DownloadOtelTapCore" Condition="!Exists('$(OtelTapCoreDir)\Cargo.toml')">
+    <PropertyGroup>
+      <_OtelTapCoreCrateFile>$(OtelTapCoreWorkDir)\$(OtelTapCorePackage).crate</_OtelTapCoreCrateFile>
+    </PropertyGroup>
+    <DownloadFile SourceUrl="$(OtelTapCoreCrateUrl)" DestinationFolder="$(OtelTapCoreWorkDir)" DestinationFileName="$(OtelTapCorePackage).crate" Retries="3" />
+    <GetFileHash Files="$(_OtelTapCoreCrateFile)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_OtelTapCoreCrateHash" />
+    </GetFileHash>
+    <Delete Files="$(_OtelTapCoreCrateFile)" Condition="'$(_OtelTapCoreCrateHash)' != '$(OtelTapCoreSha256)'" />
+    <Error Condition="'$(_OtelTapCoreCrateHash)' != '$(OtelTapCoreSha256)'"
+           Text="Checksum mismatch for $(OtelTapCoreCrateUrl): expected $(OtelTapCoreSha256), got $(_OtelTapCoreCrateHash)." />
+    <Exec Command="tar -xzf &quot;$(OtelTapCorePackage).crate&quot;" WorkingDirectory="$(OtelTapCoreWorkDir)" />
+    <Delete Files="$(_OtelTapCoreCrateFile)" />
+  </Target>
 
   <!-- Builds the native oteltap_core lib in a cross-platform manner. Skippable (e.g. in CI packing jobs
        that assemble prebuilt binaries from multiple OSes) via -p:SkipOtelTapCoreNativeBuild=true. -->
-  <Target Name="BuildOtelTapCore" BeforeTargets="BeforeBuild" Condition="'$(SkipOtelTapCoreNativeBuild)' != 'true'">
-    <Exec Command="cargo build --release" WorkingDirectory="$(OtelTapCoreDir)" />
+  <Target Name="BuildOtelTapCore" BeforeTargets="BeforeBuild" DependsOnTargets="DownloadOtelTapCore" Condition="'$(SkipOtelTapCoreNativeBuild)' != 'true'">
+    <Exec Command="cargo build --locked --release --lib --manifest-path &quot;$(OtelTapCoreDir)\Cargo.toml&quot; --target-dir &quot;$(OtelTapCoreTargetDir)&quot; $(_OtelTapCoreCargoTargetArg)" />
+    <!-- Dev inner-loop: copy the locally-built native lib next to the managed assembly so F5/dotnet run/test works. -->
+    <ItemGroup>
+      <None Include="$(OtelTapCoreDll)" Pack="false">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <Link>$(OtelTapCoreLibFileName)</Link>
+      </None>
+    </ItemGroup>
   </Target>
-
-  <!-- Dev inner-loop: copy the locally-built native lib next to the managed assembly so F5/dotnet run/test works. -->
-  <ItemGroup>
-    <None Include="$(OtelTapCoreDll)" Condition="Exists('$(OtelTapCoreDll)')" Pack="false">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>$(OtelTapCoreLibFileName)</Link>
-    </None>
-  </ItemGroup>
 
   <!-- Packing: NuGet's RID-aware native-asset convention is "runtimes\<rid>\native\<file>", which is
        restored/copied automatically for consumers that specify a RuntimeIdentifier. If a multi-platform

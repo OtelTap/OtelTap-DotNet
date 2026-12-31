@@ -107,13 +107,8 @@ All of these are the standard `opentelemetry-proto` generated types (see `OtelTa
 
 - [.NET SDK](https://dotnet.microsoft.com/) — targets `net10.0`.
 - [Rust toolchain](https://rustup.rs/) — **Rust 1.88 or newer** — required to build the native `oteltap_core` dependency.
-- A checkout of **[OtelTap-Rust](https://github.com/OtelTap/OtelTap-Rust) as a sibling directory** to this repo — i.e. both `OtelTap-Rust/` and `OtelTap-DotNet/` under the same parent folder — since `OtelTap.csproj` builds `oteltap-core` from `../../OtelTap-Rust/oteltap-core` (relative to the `OtelTap/` project folder) via `cargo build --release` as a pre-build step.
 
-```
-some-parent-folder/
-├── OtelTap-Rust/       <-- clone here
-└── OtelTap-DotNet/     <-- this repo
-```
+No OtelTap-Rust checkout is needed: `OtelTap.csproj` downloads the pinned [`oteltap-core`](https://crates.io/crates/oteltap-core) release from crates.io (version and SHA-256 are set via the `OtelTapCoreVersion`/`OtelTapCoreSha256` properties), extracts it under `OtelTap/obj/oteltap-core/`, and builds it with `cargo build --locked --release` as a pre-build step.
 
 Build:
 
@@ -121,7 +116,7 @@ Build:
 dotnet build OtelTap/OtelTap.csproj -c Release
 ```
 
-This automatically invokes `cargo build --release` against the sibling `OtelTap-Rust/oteltap-core` checkout and copies the resulting native library (`oteltap_core.dll` / `liboteltap_core.so` / `liboteltap_core.dylib`, depending on OS) alongside the managed assembly.
+This automatically downloads and builds `oteltap-core` and copies the resulting native library (`oteltap_core.dll` / `liboteltap_core.so` / `liboteltap_core.dylib`, depending on OS) alongside the managed assembly.
 
 ## Project layout
 
@@ -136,7 +131,7 @@ OtelTap-DotNet/
     ├── OtelTapStatus.cs                         # Status codes returned by oteltap_core
     ├── OtelTapPollingException.cs                # Thrown when polling the native receiver fails
     ├── GeneratedOtlpProtobuf/                   # Generated opentelemetry-proto C# types (Trace, Logs, Metrics, Resource, Common)
-    └── OtelTap.csproj                           # Builds oteltap-core (Rust) as a pre-build step
+    └── OtelTap.csproj                           # Downloads & builds oteltap-core (Rust, from crates.io) as a pre-build step
 ```
 
 ## Status
