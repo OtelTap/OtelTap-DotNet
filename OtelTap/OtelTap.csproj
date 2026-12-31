@@ -85,7 +85,7 @@
   <!-- Builds the native oteltap_core lib in a cross-platform manner. Skippable (e.g. in CI packing jobs
        that assemble prebuilt binaries from multiple OSes) via -p:SkipOtelTapCoreNativeBuild=true. -->
   <Target Name="BuildOtelTapCore" BeforeTargets="BeforeBuild" DependsOnTargets="DownloadOtelTapCore" Condition="'$(SkipOtelTapCoreNativeBuild)' != 'true'">
-    <Exec Command="cargo build --locked --release --lib --manifest-path &quot;$(OtelTapCoreDir)\Cargo.toml&quot; --target-dir &quot;$(OtelTapCoreTargetDir)&quot; $(_OtelTapCoreCargoTargetArg)" />
+    <Exec Command="cargo build --locked --release --lib --manifest-path &quot;$(OtelTapCoreDir)/Cargo.toml&quot; --target-dir &quot;$(OtelTapCoreTargetDir)&quot; $(_OtelTapCoreCargoTargetArg)" />
     <!-- Dev inner-loop: copy the locally-built native lib next to the managed assembly so F5/dotnet run/test works. -->
     <ItemGroup>
       <None Include="$(OtelTapCoreDll)" Pack="false">
