@@ -94,6 +94,12 @@ await foreach (var resourceLogs in receiver.StreamLogs(cancellationToken))
 receiver.Dispose();
 ```
 
+**Viewing NDJSON with `dotnet test`**
+
+To see NDJSON from the `Print*AsNdjson` settings above, run `dotnet test --logger "console;verbosity=detailed"`. The lines may appear above the test results without being tied to an individual test.
+
+The native Rust library writes NDJSON directly to the process's standard output (stdout). By default, neither `Console.Out` capture in MSTest and NUnit nor `ITestOutputHelper` in xUnit v2 captures these lines.
+
 | Member | Purpose |
 |---|---|
 | `OtelTapHttpProtobufReceiver.Start(settings)` / `StartAsync(settings)` | Starts a receiver on `settings.HttpPort`. Pass `0` to let the OS choose a free port; read the bound port from `receiver.HttpPort`. On a port conflict, `OtelTapInitializationException.ErrorCode` is `OtelTapStatus.PortTaken`. |
