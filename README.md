@@ -118,20 +118,28 @@ dotnet build OtelTap/OtelTap.csproj -c Release
 
 This automatically downloads and builds `oteltap-core` and copies the resulting native library (`oteltap_core.dll` / `liboteltap_core.so` / `liboteltap_core.dylib`, depending on OS) alongside the managed assembly.
 
+Run tests (they start real receivers on OS-assigned ports and send OTLP to them over loopback HTTP):
+
+```sh
+dotnet test OtelTap/OtelTap.sln
+```
+
 ## Project layout
 
 ```
 OtelTap-DotNet/
 ├── OtelTap.sln
-└── OtelTap/
-    ├── OtelTapCore.cs                          # LibraryImport/P-Invoke surface over the native oteltap_core lib
-    ├── OtelTapHttpProtobufReceiver.cs           # Public API: Start/StartAsync, Stream*, Await*, Dispose
-    ├── OtelTapHttpProtobufReceiverSettings.cs   # Settings record passed to Start/StartAsync
-    ├── OtelTapInitializationException.cs        # Thrown when the native receiver fails to start
-    ├── OtelTapStatus.cs                         # Status codes returned by oteltap_core
-    ├── OtelTapPollingException.cs                # Thrown when polling the native receiver fails
-    ├── GeneratedOtlpProtobuf/                   # Generated opentelemetry-proto C# types (Trace, Logs, Metrics, Resource, Common)
-    └── OtelTap.csproj                           # Downloads & builds oteltap-core (Rust, from crates.io) as a pre-build step
+├── OtelTap/
+│   ├── OtelTapCore.cs                          # LibraryImport/P-Invoke surface over the native oteltap_core lib
+│   ├── OtelTapHttpProtobufReceiver.cs           # Public API: Start/StartAsync, Stream*, Await*, Dispose
+│   ├── OtelTapHttpProtobufReceiverSettings.cs   # Settings record passed to Start/StartAsync
+│   ├── OtelTapInitializationException.cs        # Thrown when the native receiver fails to start
+│   ├── OtelTapStatus.cs                         # Status codes returned by oteltap_core
+│   ├── OtelTapPollingException.cs                # Thrown when polling the native receiver fails
+│   ├── GeneratedOtlpProtobuf/                   # Generated opentelemetry-proto C# types (Trace, Logs, Metrics, Resource, Common)
+│   └── OtelTap.csproj                           # Downloads & builds oteltap-core (Rust, from crates.io) as a pre-build step
+└── tests/
+    └── OtelTap.Tests/                           # MSTest tests for OtelTapHttpProtobufReceiver
 ```
 
 ## Status
