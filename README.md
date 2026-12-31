@@ -103,6 +103,25 @@ receiver.Dispose();
 
 All of these are the standard `opentelemetry-proto` generated types (see `OtelTap/GeneratedOtlpProtobuf/`), so all the usual fields (attributes, status, etc.) are available directly on the objects you await or stream.
 
+### Configuring the service under test
+
+The OpenTelemetry .NET exporter defaults to gRPC on port `4317`, which OtelTap doesn't support. To send traces to the receiver above, explicitly configure the exporter to use **HTTP/protobuf** on port `4318`.
+
+```csharp
+.AddOtlpExporter(o =>
+{
+    o.Protocol = OtlpExportProtocol.HttpProtobuf;
+    o.Endpoint = new Uri("http://localhost:4318/v1/traces");
+})
+```
+
+If you start the service as a separate process, set these environment variables on that process. The exporter appends the path for each signal (e.g. `/v1/traces`) to the base endpoint.
+
+```text
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
 ## Prerequisites & building from source
 
 - [.NET SDK](https://dotnet.microsoft.com/) — targets `net10.0`.
